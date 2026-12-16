@@ -2211,57 +2211,95 @@ fn cc_switch_glm_key() -> Option<String> {
 
 // MARK: OpenCode Go
 
-fn opencode_key_from_entry(entry: &Value) -> Option<String> {
-    entry
-        .get("key")
+struct OpencodeAuth {
+    token: String,
+    org_id: Option<String>,
+}
+
+fn opencode_auth_from_entry(entry: &Value) -> Option<OpencodeAuth> {
+    let org_id = entry
+        .pointer("/metadata/orgID")
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
-        .map(str::to_string)
+        .map(str::to_string);
+    let is_oauth = entry.get("type").and_then(|v| v.as_str()) == Some("oauth");
+    let field = if is_oauth { "access" } else { "key" };
+    let token = entry
+        .get(field)
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())?;
+    if is_oauth && org_id.is_none() {
+        return None;
+    }
+    Some(OpencodeAuth {
+        token: token.to_string(),
+        org_id,
+    })
 }
 
-fn opencode_key_from_credential(text: &str) -> Option<String> {
-    opencode_key_from_entry(&serde_json::from_str(text).ok()?)
+fn opencode_auth_from_credential(text: &str) -> Option<OpencodeAuth> {
+    opencode_auth_from_entry(&serde_json::from_str(text).ok()?)
 }
 
-fn opencode_go_key_from_db() -> Option<String> {
+fn opencode_auth_from_auth_text(text: &str) -> Option<OpencodeAuth> {
+    let auth: Value = serde_json::from_str(text).ok()?;
+    ["opencode", "opencode-go"]
+        .into_iter()
+        .find_map(|id| auth.get(id).and_then(opencode_auth_from_entry))
+}
+
+fn opencode_auth_from_conn(conn: &Connection) -> Option<OpencodeAuth> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT value FROM credential \
+             WHERE integration_id IN ('opencode', 'opencode-go') AND (active IS NULL OR active = 1) \
+             ORDER BY CASE integration_id WHEN 'opencode' THEN 0 ELSE 1 END, time_updated DESC",
+        )
+        .ok()?;
+    let rows = stmt.query_map([], |row| row.get::<_, String>(0)).ok()?;
+    let auth = rows
+        .flatten()
+        .find_map(|value| opencode_auth_from_credential(&value));
+    auth
+}
+
+fn opencode_auth_from_db() -> Option<OpencodeAuth> {
     let db = home().join(".local/share/opencode/opencode.db");
     if !db.exists() {
         return None;
     }
     let conn = Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-    let value = conn
-        .query_row(
-            "SELECT value FROM credential \
-             WHERE integration_id = 'opencode-go' AND (active IS NULL OR active = 1) \
-             ORDER BY time_updated DESC LIMIT 1",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .ok()?;
-    opencode_key_from_credential(&value)
+    opencode_auth_from_conn(&conn)
 }
 
-fn opencode_go_key_from_auth() -> Option<String> {
+fn opencode_auth_from_auth() -> Option<OpencodeAuth> {
     let text = fs::read_to_string(home().join(".local/share/opencode/auth.json")).ok()?;
-    let auth: Value = serde_json::from_str(&text).ok()?;
-    auth.get("opencode-go").and_then(opencode_key_from_entry)
+    opencode_auth_from_auth_text(&text)
 }
 
-fn opencode_go_key() -> Option<String> {
-    opencode_go_key_from_db()
-        .or_else(opencode_go_key_from_auth)
-        .or_else(|| env_or_shell("OPENCODE_API_KEY"))
+fn opencode_go_auth() -> Option<OpencodeAuth> {
+    opencode_auth_from_db()
+        .or_else(opencode_auth_from_auth)
+        .or_else(|| {
+            env_or_shell("OPENCODE_API_KEY").map(|token| OpencodeAuth {
+                token,
+                org_id: None,
+            })
+        })
 }
 
 fn fetch_opencode_go() -> ProviderSnapshot {
-    let Some(key) = opencode_go_key() else {
+    let Some(OpencodeAuth { token, org_id }) = opencode_go_auth() else {
         return empty("opencode-go", "OpenCode Go Usage", "login_not_found");
     };
-    let headers = [
-        ("Authorization", format!("Bearer {key}")),
+    let mut headers = vec![
+        ("Authorization", format!("Bearer {token}")),
         ("Accept", "application/json".into()),
         ("User-Agent", "UsageBar/1.1".into()),
     ];
+    if let Some(org_id) = org_id {
+        headers.push(("x-opencode-org-id", org_id));
+    }
     match http_get_json("https://opencode.ai/zen/go/v1/usage", &headers) {
         Ok((200, json)) => parse_opencode_go(json),
         Ok((401, _)) => empty("opencode-go", "OpenCode Go Usage", "auth"),
@@ -4343,14 +4381,148 @@ mod tests {
         assert_eq!(snap.metrics[0].id, "weekly");
     }
 
+    fn opencode_test_db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE credential (
+                id TEXT PRIMARY KEY,
+                integration_id TEXT,
+                label TEXT NOT NULL,
+                value TEXT NOT NULL,
+                connector_id TEXT,
+                method_id TEXT,
+                active INTEGER,
+                time_created INTEGER NOT NULL,
+                time_updated INTEGER NOT NULL
+            );",
+        )
+        .unwrap();
+        conn
+    }
+
+    fn insert_opencode_credential(
+        conn: &Connection,
+        id: &str,
+        integration_id: &str,
+        value: &str,
+        active: i64,
+        time_updated: i64,
+    ) {
+        conn.execute(
+            "INSERT INTO credential \
+             (id, integration_id, label, value, active, time_created, time_updated) \
+             VALUES (?1, ?2, 'test', ?3, ?4, ?5, ?5)",
+            rusqlite::params![id, integration_id, value, active, time_updated],
+        )
+        .unwrap();
+    }
+
     #[test]
-    fn opencode_go_reads_key_credentials() {
-        assert_eq!(
-            opencode_key_from_credential(r#"{"type":"key","key":"oc_sk_a"}"#).as_deref(),
-            Some("oc_sk_a")
+    fn opencode_go_reads_key_and_oauth_credentials() {
+        let auth = opencode_auth_from_credential(r#"{"type":"key","key":"oc_sk_a"}"#).unwrap();
+        assert_eq!(auth.token, "oc_sk_a");
+        assert_eq!(auth.org_id, None);
+
+        let legacy = opencode_auth_from_credential(r#"{"type":"api","key":"oc_sk_b"}"#).unwrap();
+        assert_eq!(legacy.token, "oc_sk_b");
+
+        let oauth = opencode_auth_from_credential(
+            r#"{"type":"oauth","access":"oauth_tok","metadata":{"orgID":"org_a"}}"#,
+        )
+        .unwrap();
+        assert_eq!(oauth.token, "oauth_tok");
+        assert_eq!(oauth.org_id.as_deref(), Some("org_a"));
+
+        let key_with_org = opencode_auth_from_credential(
+            r#"{"type":"key","key":"oc_sk_c","metadata":{"orgID":"org_c"}}"#,
+        )
+        .unwrap();
+        assert_eq!(key_with_org.token, "oc_sk_c");
+        assert_eq!(key_with_org.org_id.as_deref(), Some("org_c"));
+
+        assert!(opencode_auth_from_credential(r#"{"type":"key","key":""}"#).is_none());
+        assert!(
+            opencode_auth_from_credential(r#"{"type":"oauth","access":"oauth_tok"}"#).is_none()
         );
-        assert!(opencode_key_from_credential(r#"{"type":"key","key":""}"#).is_none());
-        assert!(opencode_key_from_credential(r#"{"type":"oauth","access":"oauth_tok"}"#).is_none());
-        assert!(opencode_key_from_credential("not json").is_none());
+        assert!(opencode_auth_from_credential("not json").is_none());
+    }
+
+    #[test]
+    fn opencode_go_auth_json_prefers_new_integration() {
+        let auth = opencode_auth_from_auth_text(
+            r#"{"opencode-go":{"type":"api","key":"old"},"opencode":{"type":"key","key":"new"}}"#,
+        )
+        .unwrap();
+        assert_eq!(auth.token, "new");
+    }
+
+    #[test]
+    fn opencode_go_db_prefers_new_integration_and_skips_unusable_rows() {
+        let conn = opencode_test_db();
+        insert_opencode_credential(
+            &conn,
+            "old",
+            "opencode-go",
+            r#"{"type":"key","key":"old_key"}"#,
+            1,
+            10,
+        );
+        assert_eq!(opencode_auth_from_conn(&conn).unwrap().token, "old_key");
+
+        insert_opencode_credential(
+            &conn,
+            "new-oauth-no-org",
+            "opencode",
+            r#"{"type":"oauth","access":"oauth_tok"}"#,
+            1,
+            30,
+        );
+        assert_eq!(opencode_auth_from_conn(&conn).unwrap().token, "old_key");
+
+        insert_opencode_credential(
+            &conn,
+            "new-key",
+            "opencode",
+            r#"{"type":"key","key":"new_key"}"#,
+            1,
+            20,
+        );
+        assert_eq!(
+            opencode_auth_from_conn(&conn).unwrap().token,
+            "new_key"
+        );
+
+        insert_opencode_credential(
+            &conn,
+            "newer-key",
+            "opencode",
+            r#"{"type":"key","key":"newer_key"}"#,
+            1,
+            40,
+        );
+        insert_opencode_credential(
+            &conn,
+            "inactive",
+            "opencode",
+            r#"{"type":"key","key":"inactive_key"}"#,
+            0,
+            50,
+        );
+        assert_eq!(
+            opencode_auth_from_conn(&conn).unwrap().token,
+            "newer_key"
+        );
+
+        insert_opencode_credential(
+            &conn,
+            "new-oauth",
+            "opencode",
+            r#"{"type":"oauth","access":"oauth_tok","metadata":{"orgID":"org_a"}}"#,
+            1,
+            60,
+        );
+        let auth = opencode_auth_from_conn(&conn).unwrap();
+        assert_eq!(auth.token, "oauth_tok");
+        assert_eq!(auth.org_id.as_deref(), Some("org_a"));
     }
 }

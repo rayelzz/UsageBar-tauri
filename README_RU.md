@@ -61,7 +61,7 @@ UsageBar ничего не оценивает по локальным логам
 | **Copilot** | `~/.config/github-copilot/apps.json` / `hosts.json`, авторизованный GitHub CLI, включая системное хранилище ключей, либо `GITHUB_TOKEN` | GitHub `copilot_internal/user` | Ограниченные месячные категории, обычно Premium, и дата сброса |
 | **Gemini** | Gemini CLI `~/.gemini/oauth_creds.json`; в Windows — также авторизованная сессия Gemini Desktop | Cloud Code Assist `retrieveUserQuota` либо запрос лимитов Gemini Web | По возможности модельные квоты CLI/Code Assist, иначе 5-часовой и недельный лимиты пользовательского плана Google AI. Cookies расшифровываются только в памяти и отправляются только Google. Защищённый DPAPI локальный кэш сохраняет доступ к данным, пока Gemini Desktop блокирует свою cookie-базу |
 | **Antigravity** | `~/.gemini/antigravity-cli/antigravity-oauth-token` | Cloud Code Assist `fetchAvailableModels` | Остаток и время сброса для каждой модели |
-| **OpenCode Go** | Ключ в `~/.local/share/opencode/opencode.db`, `~/.local/share/opencode/auth.json` или `OPENCODE_API_KEY` | `opencode.ai/zen/go/v1/usage` | Лимиты на 5 часов, неделю и месяц, у каждого своё время сброса |
+| **OpenCode Go** | Учётные данные в `~/.local/share/opencode/opencode.db` (интеграция `opencode` или устаревшая `opencode-go`), `~/.local/share/opencode/auth.json` или `OPENCODE_API_KEY` | `opencode.ai/zen/go/v1/usage` | Лимиты на 5 часов, неделю и месяц, у каждого своё время сброса |
 
 Файл сессии Cursor:
 
@@ -145,6 +145,10 @@ UsageBar читает `cursorAuth/accessToken` из локального `state.
 **Почему после передачи приложения другому человеку не видны мои Cursor/Codex?**
 
 Так и задумано: авторизация остаётся только на исходном компьютере. Каждый пользователь входит в собственные сервисы самостоятельно.
+
+**OpenCode Go показывает «Нет данных» или «Вход не найден».**
+
+UsageBar читает данные из `~/.local/share/opencode/opencode.db` (новая интеграция `opencode` — API-ключ или вход в аккаунт OpenCode; при отсутствии — устаревшая `opencode-go`), затем из `~/.local/share/opencode/auth.json`, затем `OPENCODE_API_KEY`. В OpenCode выполните `/connect`, выберите **OpenCode** (в старых версиях — **OpenCode Go**) и войдите или сохраните ключ, либо задайте ключ самостоятельно. Ключ без активной подписки Go покажет «Нет данных».
 
 **Claude, Copilot, Gemini или Antigravity не показывает данные.**
 

@@ -61,7 +61,7 @@ macOS 12+ · Windows · Linux · MIT License · [下载最新版](https://github
 | **Copilot** | `~/.config/github-copilot/apps.json` / `hosts.json`、已登录的 GitHub CLI（包括系统钥匙串），或 `GITHUB_TOKEN` | GitHub `copilot_internal/user` | 有上限的月额度（通常是 Premium）+ 重置日期 |
 | **Gemini** | Gemini CLI 的 `~/.gemini/oauth_creds.json`；Windows 上也可使用已登录的 Google Gemini 桌面会话 | Cloud Code Assist `retrieveUserQuota`，或 Gemini 应用用量查询 | 优先显示 CLI / Code Assist 各模型额度；否则显示 consumer Google AI 套餐的 5 小时与周额度。桌面 cookie 只在内存中解密，且只发送给 Google；由 DPAPI 保护的本机会话缓存可在 Gemini Desktop 锁定 cookie 数据库时继续提供用量 |
 | **Antigravity** | `~/.gemini/antigravity-cli/antigravity-oauth-token` | Cloud Code Assist `fetchAvailableModels` | 各模型剩余比例 + 重置 |
-| **OpenCode Go** | `~/.local/share/opencode/opencode.db` 里的凭证、`~/.local/share/opencode/auth.json`，或 `OPENCODE_API_KEY` | `opencode.ai/zen/go/v1/usage` | 5 小时 + 周 + 月额度，各自带重置时间 |
+| **OpenCode Go** | `~/.local/share/opencode/opencode.db` 里的凭证（`opencode` 或旧版 `opencode-go`）、`~/.local/share/opencode/auth.json`，或 `OPENCODE_API_KEY` | `opencode.ai/zen/go/v1/usage` | 5 小时 + 周 + 月额度，各自带重置时间 |
 
 Cursor 会话文件位置：
 
@@ -137,7 +137,7 @@ UsageBar 从 Cursor 本机 `state.vscdb` 读 `cursorAuth/accessToken`（JWT 往�
 这是 Windows 上的正常行为。数据库可读时，UsageBar 会把所需会话保存到由 Windows DPAPI 保护的本地缓存；之后 Gemini 运行期间仍可读取 5 小时和周额度。若 Gemini 从未出现，请先关闭 Gemini，点一次**立即刷新**，再重新打开。
 
 **OpenCode Go 显示「暂无数据」或「未找到登录信息」？**  
-UsageBar 先读 OpenCode 保存在 `~/.local/share/opencode/opencode.db` 里的 Key（找不到再读 `~/.local/share/opencode/auth.json`），最后读 `OPENCODE_API_KEY`。请在 OpenCode 里运行 `/connect` 选择 OpenCode Go，或自己导出 Key。Key 有效但没有 Go 套餐时显示暂无数据。
+UsageBar 先读 OpenCode 保存在 `~/.local/share/opencode/opencode.db` 里的凭证（新版 `opencode` 集成的 API Key 或 OpenCode 账号登录，找不到再读旧版 `opencode-go` 集成），然后读 `~/.local/share/opencode/auth.json`，最后读 `OPENCODE_API_KEY`。请在 OpenCode 里运行 `/connect` 选择 **OpenCode**（旧版为 **OpenCode Go**）并登录或保存 Key，或自己导出 Key。Key 有效但没有 Go 套餐时显示暂无数据。
 
 **会不会上传对话，或把 token 打进安装包？**  
 不会。只读本机会话文件 / 环境变量，只请求官方用量接口。安装包里没有账号。
