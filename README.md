@@ -61,7 +61,7 @@ UsageBar does **not** estimate anything. It reuses credentials already on this c
 | **Copilot** | `~/.config/github-copilot/apps.json` / `hosts.json`, authenticated GitHub CLI (including OS keychain storage), or `GITHUB_TOKEN` | GitHub `copilot_internal/user` | Monthly capped snapshots (usually Premium) + reset date |
 | **Gemini** | Gemini CLI `~/.gemini/oauth_creds.json`; on Windows, the signed-in Google Gemini desktop session | Cloud Code Assist `retrieveUserQuota`, or the Gemini app usage query | CLI / Code Assist per-model quota when available; otherwise the consumer Google AI plan's 5-hour and weekly windows from `gemini.google.com/usage`. Desktop cookies are decrypted in memory and are never sent anywhere except Google. A DPAPI-protected local session cache keeps usage available while Gemini Desktop locks its cookie database |
 | **Antigravity** | `~/.gemini/antigravity-cli/antigravity-oauth-token` | Cloud Code Assist `fetchAvailableModels` | Per-model remaining fraction + reset |
-| **OpenCode Go** | `~/.local/share/opencode/opencode.db` credential, `~/.local/share/opencode/auth.json`, or `OPENCODE_API_KEY` | `opencode.ai/zen/go/v1/usage` | 5-hour + weekly + monthly limits, each with its reset time |
+| **OpenCode Go** | `~/.local/share/opencode/opencode.db` credential (`opencode` or legacy `opencode-go`), `~/.local/share/opencode/auth.json`, or `OPENCODE_API_KEY` | `opencode.ai/zen/go/v1/usage` | 5-hour + weekly + monthly limits, each with its reset time |
 
 Cursor session file:
 
@@ -148,7 +148,7 @@ Sign in with that tool’s official CLI or app on this computer first. Claude re
 This is normal on Windows. When the database is available, UsageBar stores the required session in a local Windows DPAPI-protected cache, then continues reading the 5-hour and weekly limits while Gemini is running. If Gemini has never appeared, close Gemini once, choose **Refresh now**, then reopen it.
 
 **OpenCode Go shows “no data” or “login not found”.**  
-UsageBar reads the key OpenCode saved in `~/.local/share/opencode/opencode.db` (or `~/.local/share/opencode/auth.json`), then `OPENCODE_API_KEY`. Run `/connect` in OpenCode and choose OpenCode Go, or export the key yourself. A key without an active Go plan shows no data.
+UsageBar reads the credential OpenCode saved in `~/.local/share/opencode/opencode.db` (the `opencode` integration — API key or OpenCode account sign-in — or the legacy `opencode-go` integration), then `~/.local/share/opencode/auth.json`, then `OPENCODE_API_KEY`. Run `/connect` in OpenCode and choose **OpenCode** (or **OpenCode Go** in older versions) to sign in or save a key, or export the key yourself. A key without an active Go plan shows no data.
 
 **Does UsageBar upload chats or package my tokens?**  
 No. It only reads local session files / env keys and calls official usage APIs. Tokens are never bundled into the installer.
