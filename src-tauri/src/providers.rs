@@ -3953,6 +3953,10 @@ mod tests {
 
     #[test]
     fn parse_glm_fills_embedded_reset_credits() {
+        // parse_glm filters reset credits against wall-clock now, so the fixture
+        // expiry must stay in the future as the calendar advances.
+        let expire_at = (Utc::now() + chrono::Duration::days(7)).to_rfc3339();
+        let expected_expires_at = parse_date(&json!(expire_at.clone()));
         let snap = parse_glm(
             "glm",
             "GLM Usage",
@@ -3971,7 +3975,7 @@ mod tests {
                             "id": "z1",
                             "cardType": "WEEKLY",
                             "status": "available",
-                            "expireAt": "2026-12-01T00:00:00Z"
+                            "expireAt": expire_at
                         }
                     ]
                 }
@@ -3980,7 +3984,8 @@ mod tests {
         assert_eq!(snap.metrics.len(), 1);
         assert_eq!(snap.reset_credits.len(), 1);
         assert_eq!(snap.reset_credits[0].title, "Weekly reset");
-        assert!(snap.reset_credits[0].expires_at.is_some());
+        assert_eq!(snap.reset_credits[0].expires_at, expected_expires_at);
+        assert!(expected_expires_at.is_some());
     }
 
     #[test]
