@@ -3406,9 +3406,18 @@ pub fn format_reset_in(ms: Option<i64>, zh: bool) -> Option<String> {
 }
 
 fn format_reset_offset(ms: Option<i64>, zh: bool, offset: FixedOffset) -> Option<String> {
+    format_reset_at(ms, zh, offset, Utc::now())
+}
+
+fn format_reset_at(
+    ms: Option<i64>,
+    zh: bool,
+    offset: FixedOffset,
+    now: DateTime<Utc>,
+) -> Option<String> {
     let ms = ms?;
     let dt = Utc.timestamp_millis_opt(ms).single()?.with_timezone(&offset);
-    let now = Utc::now().with_timezone(&offset);
+    let now = now.with_timezone(&offset);
     let time = dt.format("%H:%M");
     if zh {
         if dt.year() != now.year() {
@@ -3789,21 +3798,25 @@ mod tests {
 
     #[test]
     fn format_reset_follows_given_offset() {
+        let now = Utc
+            .timestamp_millis_opt(RESET_FIXTURE_NOW_MS)
+            .single()
+            .unwrap();
         let ms = DateTime::parse_from_rfc3339("2026-09-02T07:30:00Z")
             .unwrap()
             .timestamp_millis();
         let shanghai = beijing();
         assert_eq!(
-            format_reset_offset(Some(ms), true, shanghai).as_deref(),
+            format_reset_at(Some(ms), true, shanghai, now).as_deref(),
             Some("重置 9月2日 15:30")
         );
         assert_eq!(
-            format_reset_offset(Some(ms), false, shanghai).as_deref(),
+            format_reset_at(Some(ms), false, shanghai, now).as_deref(),
             Some("Resets Sep 2, 15:30")
         );
         let utc = FixedOffset::east_opt(0).unwrap();
         assert_eq!(
-            format_reset_offset(Some(ms), false, utc).as_deref(),
+            format_reset_at(Some(ms), false, utc, now).as_deref(),
             Some("Resets Sep 2, 07:30")
         );
         let next_year = shanghai
@@ -3812,8 +3825,25 @@ mod tests {
             .unwrap()
             .timestamp_millis();
         assert_eq!(
-            format_reset_offset(Some(next_year), true, shanghai).as_deref(),
+            format_reset_at(Some(next_year), true, shanghai, now).as_deref(),
             Some("重置 2027年1月1日 00:00")
+        );
+        assert_eq!(
+            format_reset_at(Some(next_year), false, shanghai, now).as_deref(),
+            Some("Resets Jan 1, 2027, 00:00")
+        );
+        let later_now = shanghai
+            .with_ymd_and_hms(2027, 6, 1, 0, 0, 0)
+            .single()
+            .unwrap()
+            .with_timezone(&Utc);
+        assert_eq!(
+            format_reset_at(Some(ms), true, shanghai, later_now).as_deref(),
+            Some("重置 2026年9月2日 15:30")
+        );
+        assert_eq!(
+            format_reset_at(Some(ms), false, shanghai, later_now).as_deref(),
+            Some("Resets Sep 2, 2026, 15:30")
         );
     }
 
